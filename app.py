@@ -57,7 +57,7 @@ if len(COOKIE_SECRET) < 32 or _is_placeholder(COOKIE_SECRET):
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "0") == "1"
 ACCOUNTS_FILE = Path(os.getenv("ACCOUNTS_FILE", "data/accounts.json"))
 SESSION_DIR = Path(os.getenv("SESSION_DIR", "data/sessions"))
-CODE_RE = re.compile(r"\b(\d{5})\b")
+CODE_RE = re.compile(r"(?:login code|verification code|your code|验证码|登录代码)[:：\s]*(\d{5,6})\b", re.I)
 CODE_HINT = re.compile(r"(login code|verification code|your code|验证码|登录代码)", re.I)
 NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
 
@@ -80,6 +80,7 @@ class Account:
     avatar_bytes: bytes = b""
     avatar_at: float = 0.0
     email_code_future: object = None
+    own_login_until: float = 0
 
 
 accounts: dict[str, Account] = {}
@@ -132,6 +133,11 @@ def require_auth(request: Request) -> None:
 
 
 def public(a: Account) -> dict:
+    if a.latest_code and time.time() - a.latest_code_at > 600:
+        a.latest_code = ""
+        a.latest_code_at = 0
+        if a.online and a.last_event == "检测到新设备登录验证码":
+            a.last_event = "在线"
     return {
         "name": a.name,
         "phone": a.phone,
@@ -148,6 +154,7 @@ def public(a: Account) -> dict:
 
 def attach_handler(a: Account) -> None:
     @a.client.on(events.NewMessage(from_users=777000))
+    @a.client.on(events.MessageEdited(from_users=777000))
     async def on_service(event, a=a):
         text = event.raw_text or ""
         if not CODE_HINT.search(text):
@@ -158,7 +165,25 @@ def attach_handler(a: Account) -> None:
             a.latest_code = code
             a.latest_code_at = time.time()
         a.last_event = "检测到新设备登录验证码"
-        log.info("[%s] login code received for display", a.name)
+        log.info("[%s] login code received msg_id=%s date=%s", a.name, getattr(event, "id", None), getattr(event, "date", None))
+        async def _sync_latest(a=a):
+            await asyncio.sleep(5)
+            try:
+                async for msg in a.client.iter_messages(777000, limit=3):
+                    text = msg.raw_text or ""
+                    if not CODE_HINT.search(text):
+                        continue
+                    if time.time() - msg.date.timestamp() > 600:
+                        break
+                    m = CODE_RE.search(text)
+                    if m and m.group(1) != a.latest_code:
+                        a.latest_code = m.group(1)
+                        a.latest_code_at = msg.date.timestamp()
+                        log.info("[%s] login code synced to newest msg_id=%s", a.name, msg.id)
+                    break
+            except Exception:
+                pass
+        asyncio.create_task(_sync_latest())
 
 
 async def connect_account(a: Account) -> None:
@@ -172,6 +197,8 @@ async def connect_account(a: Account) -> None:
     if a.online:
         me = await a.client.get_me()
         a.user_id = me.id
+        if getattr(me, "phone", None):
+            a.phone = "+" + me.phone
         a.last_event = a.last_event or "在线"
 
 
@@ -268,6 +295,7 @@ async def add_account(request: Request, payload: dict):
         log.exception("[%s] send_code_request failed", name)
         raise HTTPException(502, f"发送验证码失败：{type(exc).__name__}") from exc
     a.pending_code_hash = sent.phone_code_hash
+    a.own_login_until = time.time() + 300
     a.last_event = "登录验证码已发送"
     return {"ok": True, "need_code": True, "account": public(a)}
 
@@ -301,7 +329,11 @@ async def verify_account(name: str, request: Request, payload: dict):
     a.online = True
     me = await a.client.get_me()
     a.user_id = me.id
+    if getattr(me, "phone", None):
+        a.phone = "+" + me.phone
     a.last_event = "登录成功，在线守护中"
+    a.latest_code = ""
+    a.latest_code_at = 0
     return {"ok": True, "account": public(a)}
 
 
@@ -567,7 +599,7 @@ let currentName='';const $=id=>document.getElementById(id);const esc=s=>String(s
 async function api(path,opt={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opt});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'请求失败');return d}
 async function adminLogin(){try{await api('/api/login',{method:'POST',body:JSON.stringify({password:$('adminPassword').value})});showApp()}catch(e){alert(e.message)}}
 async function showApp(){$('loginCard').style.display='none';$('app').style.display='block';loadAccounts();setInterval(loadAccounts,2000)}
-async function loadAccounts(){try{const list=await api('/api/accounts');$('emailCodeBox').style.display=list.some(a=>a.name===selectedAccount&&a.need_email_code)?'block':'none';$('accounts').innerHTML=list.map(a=>`<div class="card account-card" onclick="openManage('${esc(a.name)}')"><div class="card-hint">点击卡片管理账号</div><img class="avatar" src="/api/accounts/${encodeURIComponent(a.name)}/avatar" alt="" onerror="this.style.display='none'"><h3>${esc(a.name)}</h3><div class="muted">${esc(a.phone)}</div><span class="badge ${a.online?'':'off'}">${a.online?'在线':'未登录'}</span><div class="code"><span style="font-size:20px;letter-spacing:0;vertical-align:middle">验证码</span> ${esc(a.latest_code||'-----')}</div>${a.last_event&&!['在线','登录成功，在线守护中'].includes(a.last_event)?`<div class="muted">${esc(a.last_event)}</div>`:''}<button class="light" onclick="event.stopPropagation();copyCode('${esc(a.latest_code)}')">复制验证码</button><button class="light" onclick="event.stopPropagation();delAccount('${esc(a.name)}')">退出并删除</button></div>`).join('')}catch(e){}}
+async function loadAccounts(){try{const list=await api('/api/accounts');$('emailCodeBox').style.display=list.some(a=>a.name===selectedAccount&&a.need_email_code)?'block':'none';$('accounts').innerHTML=list.map(a=>`<div class="card account-card" onclick="openManage('${esc(a.name)}')"><div class="card-hint">点击卡片管理账号</div><img class="avatar" src="/api/accounts/${encodeURIComponent(a.name)}/avatar" alt="" onerror="this.style.display='none'"><h3>${esc(a.name)}</h3><div class="muted">${esc(a.phone)}</div><span class="badge ${a.online?'':'off'}">${a.online?'在线':'未登录'}</span><div class="code"><span style="font-size:20px;letter-spacing:0;vertical-align:middle">验证码</span> ${esc(a.latest_code||'-----')}</div>${a.latest_code&&a.latest_code_at?`<div class="muted">收到时间 ${new Date(a.latest_code_at*1000).toLocaleString()}</div>`:''}${a.last_event&&!['在线','登录成功，在线守护中'].includes(a.last_event)?`<div class="muted">${esc(a.last_event)}</div>`:''}<button class="light" onclick="event.stopPropagation();copyCode('${esc(a.latest_code)}')">复制验证码</button><button class="light" onclick="event.stopPropagation();delAccount('${esc(a.name)}')">退出并删除</button></div>`).join('')}catch(e){}}
 async function addAccount(){currentName=$('acctName').value.trim();try{const d=await api('/api/accounts',{method:'POST',body:JSON.stringify({name:currentName,phone:$('acctPhone').value.trim()})});$('msg').textContent=d.already_online?'账号已在线':'验证码已发送到 Telegram，请填写后确认登录';loadAccounts()}catch(e){alert(e.message)}}
 async function verifyAccount(){currentName=currentName||$('acctName').value.trim();try{const d=await api(`/api/accounts/${currentName}/verify`,{method:'POST',body:JSON.stringify({code:$('acctCode').value.trim(),password:$('acctPassword').value})});$('msg').textContent=d.need_password?'请输入两步验证密码后再次确认':'登录成功';loadAccounts()}catch(e){alert(e.message)}}
 async function delAccount(n){if(confirm('退出并删除 '+n+'？')){await api(`/api/accounts/${n}`,{method:'DELETE'});loadAccounts()}}
