@@ -9,6 +9,8 @@
 Codes are kept only in memory for display, never written to disk or logs.
 """
 import asyncio
+import base64
+import io
 import hashlib
 import hmac
 import json
@@ -81,6 +83,8 @@ class Account:
     avatar_at: float = 0.0
     email_code_future: object = None
     own_login_until: float = 0
+    qr_login: object = None
+    qr_expires: float = 0
 
 
 accounts: dict[str, Account] = {}
@@ -338,6 +342,87 @@ async def verify_account(name: str, request: Request, payload: dict):
 
 
 
+def _qr_image_data_url(url: str) -> str:
+    import qrcode
+    img = qrcode.make(url)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+async def _finish_login(a: Account) -> dict:
+    a.pending_password = False
+    a.qr_login = None
+    a.online = True
+    me = await a.client.get_me()
+    a.user_id = me.id
+    if getattr(me, "phone", None):
+        a.phone = "+" + me.phone
+    a.last_event = "登录成功，在线守护中"
+    a.latest_code = ""
+    a.latest_code_at = 0
+    save_accounts()
+    return {"ok": True, "status": "online", "account": public(a)}
+
+
+@app.post("/api/accounts/qr/start")
+async def qr_start(request: Request, payload: dict):
+    require_auth(request)
+    name = str(payload.get("name", "")).strip()
+    if not NAME_RE.fullmatch(name):
+        raise HTTPException(400, "名称只能包含字母、数字、下划线和连字符")
+    a = accounts.get(name) or Account(name=name, phone="")
+    accounts[name] = a
+    await connect_account(a)
+    if a.online:
+        return {"ok": True, "status": "online", "account": public(a)}
+    try:
+        a.qr_login = await a.client.qr_login()
+    except FloodWaitError as exc:
+        raise HTTPException(429, f"Telegram 限流，需等待 {exc.seconds} 秒") from exc
+    except Exception as exc:
+        log.exception("[%s] qr_login failed", name)
+        raise HTTPException(502, f"生成二维码失败：{type(exc).__name__}") from exc
+    a.qr_expires = a.qr_login.expires.timestamp() if getattr(a.qr_login, "expires", None) else time.time() + 30
+    a.last_event = "等待扫码登录"
+    return {"ok": True, "status": "waiting", "qr_image": _qr_image_data_url(a.qr_login.url), "expires_at": a.qr_expires}
+
+
+@app.post("/api/accounts/qr/wait")
+async def qr_wait(request: Request, payload: dict):
+    require_auth(request)
+    name = str(payload.get("name", "")).strip()
+    a = accounts.get(name)
+    if not a or a.qr_login is None:
+        raise HTTPException(400, "二维码已失效，请重新生成")
+    password = str(payload.get("password", ""))
+    try:
+        if a.pending_password:
+            if not password:
+                return {"ok": False, "status": "need_password", "message": "需要输入两步验证密码"}
+            await a.client.sign_in(password=password)
+        else:
+            await a.qr_login.wait(timeout=25)
+    except SessionPasswordNeededError:
+        a.pending_password = True
+        return {"ok": False, "status": "need_password", "message": "需要输入两步验证密码"}
+    except PasswordHashInvalidError as exc:
+        raise HTTPException(400, "两步验证密码错误") from exc
+    except asyncio.TimeoutError:
+        if time.time() >= a.qr_expires:
+            try:
+                await a.qr_login.recreate()
+            except Exception:
+                a.qr_login = None
+                return {"ok": False, "status": "expired", "message": "二维码已过期，请重新生成"}
+            a.qr_expires = a.qr_login.expires.timestamp() if getattr(a.qr_login, "expires", None) else time.time() + 30
+            return {"ok": True, "status": "waiting", "qr_image": _qr_image_data_url(a.qr_login.url), "expires_at": a.qr_expires}
+        return {"ok": True, "status": "waiting"}
+    except FloodWaitError as exc:
+        raise HTTPException(429, f"Telegram 限流，需等待 {exc.seconds} 秒") from exc
+    return await _finish_login(a)
+
+
 def get_online_account(name: str) -> Account:
     a = accounts.get(name)
     if not a:
@@ -576,7 +661,8 @@ button.light{background:#fff8e1;color:#0f172a;border:1px solid rgba(251,191,36,.
 <div id="app" style="display:none">
 <div class="card"><h2>添加 / 登录账号</h2>
 <input id="acctName" placeholder="名称，如 account1"><input id="acctPhone" placeholder="+15551234567">
-<button onclick="addAccount()">发送登录验证码</button>
+<button onclick="addAccount()">发送登录验证码</button><button class="light" onclick="qrAdd()">扫码添加</button>
+<div id="qrBox" style="display:none;margin-top:12px;text-align:center"><img id="qrImg" alt="扫码登录二维码" style="width:240px;height:240px;background:#fff;padding:10px;border-radius:16px"><div class="muted">用手机 Telegram 打开「设置 → 设备 → 扫码登录」扫描上方二维码</div></div>
 <div style="margin-top:10px"><input id="acctCode" placeholder="Telegram 验证码"><input id="acctPassword" type="password" placeholder="两步验证密码（如需要）">
 <button onclick="verifyAccount()">确认登录</button></div><div class="muted" id="msg"></div></div>
 <div class="grid" id="accounts"></div>
@@ -602,6 +688,18 @@ async function showApp(){$('loginCard').style.display='none';$('app').style.disp
 async function loadAccounts(){try{const list=await api('/api/accounts');$('emailCodeBox').style.display=list.some(a=>a.name===selectedAccount&&a.need_email_code)?'block':'none';$('accounts').innerHTML=list.map(a=>`<div class="card account-card" onclick="openManage('${esc(a.name)}')"><div class="card-hint">点击卡片管理账号</div><img class="avatar" src="/api/accounts/${encodeURIComponent(a.name)}/avatar" alt="" onerror="this.style.display='none'"><h3>${esc(a.name)}</h3><div class="muted">${esc(a.phone)}</div><span class="badge ${a.online?'':'off'}">${a.online?'在线':'未登录'}</span><div class="code"><span style="font-size:20px;letter-spacing:0;vertical-align:middle">验证码</span> ${esc(a.latest_code||'-----')}</div>${a.latest_code&&a.latest_code_at?`<div class="muted">收到时间 ${new Date(a.latest_code_at*1000).toLocaleString()}</div>`:''}${a.last_event&&!['在线','登录成功，在线守护中'].includes(a.last_event)?`<div class="muted">${esc(a.last_event)}</div>`:''}<button class="light" onclick="event.stopPropagation();copyCode('${esc(a.latest_code)}')">复制验证码</button><button class="light" onclick="event.stopPropagation();delAccount('${esc(a.name)}')">退出并删除</button></div>`).join('')}catch(e){}}
 async function addAccount(){currentName=$('acctName').value.trim();try{const d=await api('/api/accounts',{method:'POST',body:JSON.stringify({name:currentName,phone:$('acctPhone').value.trim()})});$('msg').textContent=d.already_online?'账号已在线':'验证码已发送到 Telegram，请填写后确认登录';loadAccounts()}catch(e){alert(e.message)}}
 async function verifyAccount(){currentName=currentName||$('acctName').value.trim();try{const d=await api(`/api/accounts/${currentName}/verify`,{method:'POST',body:JSON.stringify({code:$('acctCode').value.trim(),password:$('acctPassword').value})});$('msg').textContent=d.need_password?'请输入两步验证密码后再次确认':'登录成功';loadAccounts()}catch(e){alert(e.message)}}
+let qrPolling=false;
+async function qrAdd(){currentName=$('acctName').value.trim();if(!currentName){alert('请先填写名称');return}
+ try{const d=await api('/api/accounts/qr/start',{method:'POST',body:JSON.stringify({name:currentName})});
+ if(d.status==='online'){$('msg').textContent='账号已在线';loadAccounts();return}
+ $('qrImg').src=d.qr_image;$('qrBox').style.display='block';$('msg').textContent='等待扫码…';qrPoll()}catch(e){alert(e.message)}}
+async function qrPoll(){if(qrPolling)return;qrPolling=true;
+ while(qrPolling){try{const d=await api('/api/accounts/qr/wait',{method:'POST',body:JSON.stringify({name:currentName,password:$('acctPassword').value})});
+ if(d.qr_image)$('qrImg').src=d.qr_image;
+ if(d.status==='online'){$('msg').textContent='扫码登录成功';$('qrBox').style.display='none';qrPolling=false;loadAccounts();break}
+ if(d.status==='need_password'){$('msg').textContent='扫码成功，请输入两步验证密码，填好后会自动继续';await new Promise(r=>setTimeout(r,2000));continue}
+ if(d.status==='expired'){$('msg').textContent='二维码已过期，请重新点扫码添加';qrPolling=false;break}
+ }catch(e){$('msg').textContent=e.message;qrPolling=false;break}}}
 async function delAccount(n){if(confirm('退出并删除 '+n+'？')){await api(`/api/accounts/${n}`,{method:'DELETE'});loadAccounts()}}
 
 let selectedAccount='';function manageAccount(){return selectedAccount}function clearManageInputs(){['newUsername','cur2fa','new2fa','hint2fa','email2fa','emailCode'].forEach(id=>$(id).value='');$('curUsername').textContent='';$('emailCodeBox').style.display='none';$('manageMsg').textContent=''}function openManage(n){selectedAccount=n;clearManageInputs();$('devices').textContent='正在读取登录设备…';$('manageTitle').textContent='账号管理 · '+n;const av=$('manageAvatar');av.style.display='block';av.src='/api/accounts/'+encodeURIComponent(n)+'/avatar';$('manageModal').style.display='flex';loadDevices();loadUsername()}function closeManage(){$('manageModal').style.display='none';clearManageInputs()}
