@@ -15,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/psen888/telegram-keepalive-web/main
 
 
 ## 一键卸载
-在项目目录执行（会删除容器、镜像、项目文件和账号数据；可选同时卸载 Docker/git 依赖）：
+会删除容器、镜像、项目文件和账号数据；可选同时卸载 Docker/git 依赖
 ```bash
 cd telegram-keepalive-web
 bash uninstall.sh
