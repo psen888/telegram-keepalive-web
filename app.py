@@ -765,6 +765,7 @@ async function submitEmailCode(){try{await api(`/api/accounts/${manageAccount()}
 function retryAvatar(img,name){const n=+img.dataset.retry+1;img.dataset.retry=n;if(n>6){img.style.display='none';return}setTimeout(()=>{img.src='/api/accounts/'+encodeURIComponent(name)+'/avatar?t='+Date.now()},5000)}
 function copyCode(c){if(c)navigator.clipboard.writeText(c)}
 let qrAutoTimer=null,qrAutoName='';
+$('acctPassword').addEventListener('input',()=>{if($('msg').textContent.includes('密码错误'))$('msg').textContent=''});
 $('acctName').addEventListener('input',()=>{clearTimeout(qrAutoTimer);const n=$('acctName').value.trim();if(!n||n===qrAutoName)return;qrAutoTimer=setTimeout(()=>{qrAutoName=n;qrAdd()},900)});
 api('/api/accounts').then(showApp).catch(()=>{});
 </script></body></html>"""
