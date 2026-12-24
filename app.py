@@ -417,6 +417,7 @@ async def qr_start(request: Request, payload: dict):
         raise HTTPException(400, "名称只能包含字母、数字、下划线和连字符")
     a = accounts.get(name) or Account(name=name, phone="")
     accounts[name] = a
+    save_accounts()
     await connect_account(a)
     if a.online:
         return {"ok": True, "status": "online", "account": public(a)}
@@ -740,7 +741,7 @@ async function qrPoll(){if(qrPolling)return;qrPolling=true;
  while(qrPolling){try{const d=await api('/api/accounts/qr/wait',{method:'POST',body:JSON.stringify({name:currentName,password:$('acctPassword').value})});
  if(d.qr_image)$('qrImg').src=d.qr_image;
  if(d.status==='online'){$('msg').textContent='扫码登录成功';$('qrBox').style.display='none';qrPolling=false;loadAccounts();break}
- if(d.status==='need_password'){$('msg').textContent='扫码成功，请输入两步验证密码，填好后会自动继续';await new Promise(r=>setTimeout(r,2000));continue}
+ if(d.status==='need_password'){$('msg').innerHTML='<b style="color:#dc2626;font-size:18px">扫码成功！请在上方「两步验证密码」框输入密码，填好后自动登录</b>';$('acctPassword').focus();$('acctPassword').style.border='2px solid #dc2626';await new Promise(r=>setTimeout(r,2000));continue}
  if(d.status==='expired'){$('msg').textContent='二维码已过期，请重新点扫码添加';qrPolling=false;break}
  }catch(e){$('msg').textContent='等待扫码确认…';await new Promise(r=>setTimeout(r,2000));continue}}}
 async function delAccount(n){if(confirm('退出并删除 '+n+'？')){await api(`/api/accounts/${n}`,{method:'DELETE'});loadAccounts()}}
