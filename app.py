@@ -706,13 +706,13 @@ button.light{background:#fff8e1;color:#0f172a;border:1px solid rgba(251,191,36,.
 <div class="card"><h2>添加 / 登录账号</h2>
 <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">
 <div style="flex:1;min-width:320px">
-<div><input id="acctName" placeholder="名称" style="width:110px;min-width:0"><input id="acctPhone" placeholder="+15551234567" style="width:170px;min-width:0">
+<div><input id="acctName" placeholder="名称" style="width:170px;min-width:0"><input id="acctPhone" placeholder="+15551234567" style="width:170px;min-width:0">
 <button onclick="addAccount()">发送登录验证码</button></div>
-<div style="margin-top:10px"><input id="acctCode" placeholder="验证码" style="width:110px;min-width:0"><input id="acctPassword" type="password" placeholder="两步验证密码" style="width:170px;min-width:0">
+<div style="margin-top:10px"><input id="acctCode" placeholder="验证码" style="width:170px;min-width:0"><input id="acctPassword" type="password" placeholder="两步验证密码" style="width:170px;min-width:0">
 <button onclick="verifyAccount()">确认登录</button></div><div class="muted" id="msg"></div>
 </div>
-<div id="qrBox" style="text-align:center;width:220px">
-<img id="qrImg" alt="扫码登录二维码" style="width:200px;height:200px;background:#fff;padding:8px;border-radius:16px;border:1px solid #e2e8f0">
+<div id="qrBox" style="text-align:center;width:150px;align-self:flex-start;margin-top:-8px">
+<img id="qrImg" alt="扫码登录二维码" style="width:130px;height:130px;background:#fff;padding:8px;border-radius:16px;border:1px solid #e2e8f0">
 <div class="muted" id="qrHint">填写名称后自动生成扫码登录二维码</div>
 <button class="light" onclick="qrAdd()">刷新二维码</button></div>
 </div></div>
