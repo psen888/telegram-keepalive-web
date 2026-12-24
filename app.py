@@ -500,19 +500,24 @@ async def get_avatar(name: str, request: Request):
     await connect_account(a)
     if not a.online:
         raise HTTPException(404, "账号未登录")
-    if a.avatar_bytes and time.time() - a.avatar_at < 3600:
-        return Response(a.avatar_bytes, media_type="image/jpeg",
-                        headers={"Cache-Control": "private, max-age=3600"})
+    if time.time() - a.avatar_at < 3600:
+        if a.avatar_bytes:
+            return Response(a.avatar_bytes, media_type="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=3600"})
+        raise HTTPException(404, "该账号没有头像")
     try:
-        me = await a.client.get_me()
-        data = await a.client.download_profile_photo(me, file=bytes) if me else None
+        me = await asyncio.wait_for(a.client.get_me(), timeout=10)
+        data = await asyncio.wait_for(
+            a.client.download_profile_photo(me, file=bytes, download_big=False), timeout=15
+        ) if me else None
     except Exception:
         log.exception("[%s] download avatar failed", name)
         data = None
+    a.avatar_at = time.time()
     if not data:
+        a.avatar_bytes = b""
         raise HTTPException(404, "该账号没有头像")
     a.avatar_bytes = data
-    a.avatar_at = time.time()
     return Response(data, media_type="image/jpeg",
                     headers={"Cache-Control": "private, max-age=3600"})
 
@@ -696,7 +701,7 @@ let currentName='';const $=id=>document.getElementById(id);const esc=s=>String(s
 async function api(path,opt={}){const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opt});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'请求失败');return d}
 async function adminLogin(){try{await api('/api/login',{method:'POST',body:JSON.stringify({password:$('adminPassword').value})});showApp()}catch(e){alert(e.message)}}
 async function showApp(){$('loginCard').style.display='none';$('app').style.display='block';loadAccounts();setInterval(loadAccounts,2000)}
-async function loadAccounts(){try{const list=await api('/api/accounts');$('emailCodeBox').style.display=list.some(a=>a.name===selectedAccount&&a.need_email_code)?'block':'none';$('accounts').innerHTML=list.map(a=>`<div class="card account-card" onclick="openManage('${esc(a.name)}')"><div class="card-hint">点击卡片管理账号</div><img class="avatar" src="/api/accounts/${encodeURIComponent(a.name)}/avatar" alt="" onerror="this.style.display='none'"><h3>${esc(a.name)}</h3><div class="muted">${esc(a.phone)}</div><span class="badge ${a.online?'':'off'}">${a.online?'在线':'未登录'}</span><div class="code"><span style="font-size:20px;letter-spacing:0;vertical-align:middle">验证码</span> ${esc(a.latest_code||'-----')}</div>${a.latest_code&&a.latest_code_at?`<div class="muted">收到时间 ${new Date(a.latest_code_at*1000).toLocaleString()}</div>`:''}${a.last_event&&!['在线','登录成功，在线守护中'].includes(a.last_event)?`<div class="muted">${esc(a.last_event)}</div>`:''}<button class="light" onclick="event.stopPropagation();copyCode('${esc(a.latest_code)}')">复制验证码</button><button class="light" onclick="event.stopPropagation();delAccount('${esc(a.name)}')">退出并删除</button></div>`).join('')}catch(e){}}
+let lastAccountsJson='';async function loadAccounts(){try{const list=await api('/api/accounts');const sig=JSON.stringify(list);if(sig===lastAccountsJson)return;lastAccountsJson=sig;$('emailCodeBox').style.display=list.some(a=>a.name===selectedAccount&&a.need_email_code)?'block':'none';$('accounts').innerHTML=list.map(a=>`<div class="card account-card" onclick="openManage('${esc(a.name)}')"><div class="card-hint">点击卡片管理账号</div><img class="avatar" src="/api/accounts/${encodeURIComponent(a.name)}/avatar" alt="" onerror="this.style.display='none'"><h3>${esc(a.name)}</h3><div class="muted">${esc(a.phone)}</div><span class="badge ${a.online?'':'off'}">${a.online?'在线':'未登录'}</span><div class="code"><span style="font-size:20px;letter-spacing:0;vertical-align:middle">验证码</span> ${esc(a.latest_code||'-----')}</div>${a.latest_code&&a.latest_code_at?`<div class="muted">收到时间 ${new Date(a.latest_code_at*1000).toLocaleString()}</div>`:''}${a.last_event&&!['在线','登录成功，在线守护中'].includes(a.last_event)?`<div class="muted">${esc(a.last_event)}</div>`:''}<button class="light" onclick="event.stopPropagation();copyCode('${esc(a.latest_code)}')">复制验证码</button><button class="light" onclick="event.stopPropagation();delAccount('${esc(a.name)}')">退出并删除</button></div>`).join('')}catch(e){}}
 async function addAccount(){currentName=$('acctName').value.trim();try{const d=await api('/api/accounts',{method:'POST',body:JSON.stringify({name:currentName,phone:$('acctPhone').value.trim()})});$('msg').textContent=d.already_online?'账号已在线':'验证码已发送到 Telegram，请填写后确认登录';loadAccounts()}catch(e){alert(e.message)}}
 async function verifyAccount(){currentName=currentName||$('acctName').value.trim();try{const d=await api(`/api/accounts/${currentName}/verify`,{method:'POST',body:JSON.stringify({code:$('acctCode').value.trim(),password:$('acctPassword').value})});$('msg').textContent=d.need_password?'请输入两步验证密码后再次确认':'登录成功';loadAccounts()}catch(e){alert(e.message)}}
 let qrPolling=false;
