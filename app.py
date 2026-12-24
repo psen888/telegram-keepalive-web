@@ -532,7 +532,7 @@ async def get_avatar(name: str, request: Request):
         return Response(a.avatar_bytes, media_type="image/jpeg",
                         headers={"Cache-Control": "private, max-age=3600"})
     if not a.avatar_bytes and time.time() - a.avatar_at < 60:
-        raise HTTPException(404, "该账号没有头像")
+        return Response(bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6360000000020001e221bc330000000049454e44ae426082"), media_type="image/png", headers={"Cache-Control": "private, max-age=60"})
     try:
         me = await asyncio.wait_for(a.client.get_me(), timeout=10)
         data = await asyncio.wait_for(
@@ -544,7 +544,7 @@ async def get_avatar(name: str, request: Request):
     a.avatar_at = time.time()
     if not data:
         a.avatar_bytes = b""
-        raise HTTPException(404, "该账号没有头像")
+        return Response(bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6360000000020001e221bc330000000049454e44ae426082"), media_type="image/png", headers={"Cache-Control": "private, max-age=60"})
     a.avatar_bytes = data
     return Response(data, media_type="image/jpeg",
                     headers={"Cache-Control": "private, max-age=3600"})
