@@ -704,11 +704,18 @@ button.light{background:#fff8e1;color:#0f172a;border:1px solid rgba(251,191,36,.
 <div class="card" id="loginCard"><h2>管理员登录</h2><input id="adminPassword" type="password" placeholder="管理员密码"><button onclick="adminLogin()">登录</button></div>
 <div id="app" style="display:none">
 <div class="card"><h2>添加 / 登录账号</h2>
-<input id="acctName" placeholder="名称，如 account1"><input id="acctPhone" placeholder="+15551234567">
-<button onclick="addAccount()">发送登录验证码</button><button class="light" onclick="qrAdd()">扫码添加</button>
-<div id="qrBox" style="display:none;margin-top:12px;text-align:center"><img id="qrImg" alt="扫码登录二维码" style="width:240px;height:240px;background:#fff;padding:10px;border-radius:16px"><div class="muted">用手机 Telegram 打开「设置 → 设备 → 扫码登录」扫描上方二维码</div></div>
-<div style="margin-top:10px"><input id="acctCode" placeholder="Telegram 验证码"><input id="acctPassword" type="password" placeholder="两步验证密码（如需要）">
-<button onclick="verifyAccount()">确认登录</button></div><div class="muted" id="msg"></div></div>
+<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">
+<div style="flex:1;min-width:320px">
+<div><input id="acctName" placeholder="名称" style="width:110px;min-width:0"><input id="acctPhone" placeholder="+15551234567" style="width:170px;min-width:0">
+<button onclick="addAccount()">发送登录验证码</button></div>
+<div style="margin-top:10px"><input id="acctCode" placeholder="验证码" style="width:110px;min-width:0"><input id="acctPassword" type="password" placeholder="两步验证密码" style="width:170px;min-width:0">
+<button onclick="verifyAccount()">确认登录</button></div><div class="muted" id="msg"></div>
+</div>
+<div id="qrBox" style="text-align:center;width:220px">
+<img id="qrImg" alt="扫码登录二维码" style="width:200px;height:200px;background:#fff;padding:8px;border-radius:16px;border:1px solid #e2e8f0">
+<div class="muted" id="qrHint">填写名称后自动生成扫码登录二维码</div>
+<button class="light" onclick="qrAdd()">刷新二维码</button></div>
+</div></div>
 <div class="grid" id="accounts"></div>
 <div class="modal-backdrop" id="manageModal" onclick="if(event.target===this)closeManage()"><div class="modal"><div class="modal-head"><img class="avatar-sm" id="manageAvatar" alt="" onerror="this.style.display='none'"><h2 id="manageTitle" style="flex:1">账号管理</h2><button class="light" onclick="closeManage()">关闭</button></div>
 <div><button onclick="loadDevices()">显示登录设备</button><button class="light" onclick="kickOthers()">踢出全部其他设备</button></div>
@@ -736,11 +743,11 @@ let qrPolling=false;
 async function qrAdd(){currentName=$('acctName').value.trim();if(!currentName){alert('请先填写名称');return}
  try{const d=await api('/api/accounts/qr/start',{method:'POST',body:JSON.stringify({name:currentName})});
  if(d.status==='online'){$('msg').textContent='账号已在线';loadAccounts();return}
- $('qrImg').src=d.qr_image;$('qrBox').style.display='block';$('msg').textContent='等待扫码…';qrPoll()}catch(e){alert(e.message)}}
+ $('qrImg').src=d.qr_image;$('qrHint').textContent='用手机 Telegram「设置 → 设备 → 扫码登录」扫描';$('msg').textContent='等待扫码…';qrPoll()}catch(e){alert(e.message)}}
 async function qrPoll(){if(qrPolling)return;qrPolling=true;
  while(qrPolling){try{const d=await api('/api/accounts/qr/wait',{method:'POST',body:JSON.stringify({name:currentName,password:$('acctPassword').value})});
  if(d.qr_image)$('qrImg').src=d.qr_image;
- if(d.status==='online'){$('msg').textContent='扫码登录成功';$('qrBox').style.display='none';qrPolling=false;loadAccounts();break}
+ if(d.status==='online'){$('msg').textContent='扫码登录成功';qrPolling=false;$('qrHint').textContent='登录成功，填写新名称可继续扫码添加';loadAccounts();break}
  if(d.status==='wrong_password'){$('msg').innerHTML='<b style="color:#dc2626;font-size:18px">两步验证密码错误，请改对后自动重试</b>';const wrong=$('acctPassword').value;while($('acctPassword').value===wrong)await new Promise(r=>setTimeout(r,1000));continue}
  if(d.status==='need_password'){$('msg').innerHTML='<b style="color:#dc2626;font-size:18px">扫码成功！请在上方「两步验证密码」框输入密码，填好后自动登录</b>';$('acctPassword').focus();$('acctPassword').style.border='2px solid #dc2626';await new Promise(r=>setTimeout(r,2000));continue}
  if(d.status==='expired'){$('msg').textContent='二维码已过期，请重新点扫码添加';qrPolling=false;break}
@@ -757,6 +764,8 @@ async function updateSecurity(){$('manageMsg').textContent='正在保存；如�
 async function submitEmailCode(){try{await api(`/api/accounts/${manageAccount()}/email-code`,{method:'POST',body:JSON.stringify({code:$('emailCode').value.trim()})});$('manageMsg').textContent='邮箱验证码已提交'}catch(e){alert(e.message)}}
 function retryAvatar(img,name){const n=+img.dataset.retry+1;img.dataset.retry=n;if(n>6){img.style.display='none';return}setTimeout(()=>{img.src='/api/accounts/'+encodeURIComponent(name)+'/avatar?t='+Date.now()},5000)}
 function copyCode(c){if(c)navigator.clipboard.writeText(c)}
+let qrAutoTimer=null,qrAutoName='';
+$('acctName').addEventListener('input',()=>{clearTimeout(qrAutoTimer);const n=$('acctName').value.trim();if(!n||n===qrAutoName)return;qrAutoTimer=setTimeout(()=>{qrAutoName=n;qrAdd()},900)});
 api('/api/accounts').then(showApp).catch(()=>{});
 </script></body></html>"""
 
