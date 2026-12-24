@@ -748,7 +748,6 @@ async function qrPoll(){if(qrPolling)return;qrPolling=true;
  while(qrPolling){try{const d=await api('/api/accounts/qr/wait',{method:'POST',body:JSON.stringify({name:currentName,password:$('acctPassword').value})});
  if(d.qr_image)$('qrImg').src=d.qr_image;
  if(d.status==='online'){$('msg').textContent='扫码登录成功';qrPolling=false;location.reload();break}
- if(d.status==='wrong_password'){$('msg').innerHTML='<b style="color:#dc2626;font-size:18px">两步验证密码错误，请改对后自动重试</b>';const wrong=$('acctPassword').value;while($('acctPassword').value===wrong)await new Promise(r=>setTimeout(r,1000));continue}
  if(d.status==='need_password'){$('msg').innerHTML='<b style="color:#dc2626;font-size:18px">扫码成功！请在上方「两步验证密码」框输入密码，然后点「确认登录」</b>';$('acctPassword').focus();$('acctPassword').style.border='2px solid #dc2626';await new Promise(r=>setTimeout(r,2000));continue}
  if(d.status==='expired'){$('msg').textContent='二维码已过期，请重新点扫码添加';qrPolling=false;break}
  }catch(e){$('msg').textContent='等待扫码确认…';await new Promise(r=>setTimeout(r,2000));continue}}}
