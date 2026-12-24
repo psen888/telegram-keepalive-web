@@ -714,7 +714,7 @@ button.light{background:#fff8e1;color:#0f172a;border:1px solid rgba(251,191,36,.
 <div id="qrBox" style="text-align:center;flex:1;align-self:flex-start;margin-top:-54px">
 <img id="qrImg" alt="" style="width:130px;height:130px;background:#fff;padding:8px;border-radius:16px;border:1px solid #e2e8f0">
 <div class="muted" id="qrHint" style="white-space:nowrap;font-size:17px;font-weight:900;color:#0f172a">填写名称后自动生成扫码登录二维码</div>
-<button class="light" onclick="qrPolling=false;qrAutoName='';qrAdd()">刷新二维码</button></div>
+</div>
 </div></div>
 <div class="grid" id="accounts"></div>
 <div class="modal-backdrop" id="manageModal" onclick="if(event.target===this)closeManage()"><div class="modal"><div class="modal-head"><img class="avatar-sm" id="manageAvatar" alt="" onerror="this.style.display='none'"><h2 id="manageTitle" style="flex:1">账号管理</h2><button class="light" onclick="closeManage()">关闭</button></div>
