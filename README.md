@@ -1,7 +1,7 @@
 # Telegram 挂机版（网页版，多账号）
 
 网页前端登录 Telegram 账号，显示账号在线状态和最新验证码。新设备登录验证码到达时显示在网页上。
-- 注意是只申请一个API，不是每个账号申请API。
+- 注意是只申请一个API，不是每个账号都需要申请API。
 - Telegram api_id / api_has获取：https://my.telegram.org/apps
 - 平台选择Bot/Server
 - 申请报错换原生家宽IP申请
