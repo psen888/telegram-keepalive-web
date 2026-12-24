@@ -3,7 +3,7 @@
 网页前端登录 Telegram 账号，显示账号在线状态和最新验证码。新设备登录验证码到达时显示在网页上。
 - Telegram api_id / api_has获取：https://my.telegram.org/apps
 - 平台选择BOT/Server
-- 原生家宽IP申请
+- 申请报错换原生家宽IP申请
 
 ## 一键部署（VPS）
 在 VPS 上执行：
