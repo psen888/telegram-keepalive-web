@@ -270,6 +270,13 @@ async def logout():
 @app.get("/api/accounts")
 async def list_accounts(request: Request):
     require_auth(request)
+    for a in accounts.values():
+        if not a.online and a.client and a.client.is_connected():
+            try:
+                if await a.client.is_user_authorized():
+                    await _finish_login(a)
+            except Exception:
+                pass
     return [public(a) for a in accounts.values()]
 
 
@@ -314,6 +321,8 @@ async def verify_account(name: str, request: Request, payload: dict):
     code = str(payload.get("code", "")).strip()
     password = str(payload.get("password", ""))
     try:
+        if await a.client.is_user_authorized():
+            return await _finish_login(a)
         if a.pending_password:
             await a.client.sign_in(password=password)
         else:
@@ -397,18 +406,20 @@ async def qr_wait(request: Request, payload: dict):
         raise HTTPException(400, "二维码已失效，请重新生成")
     password = str(payload.get("password", ""))
     try:
+        if await a.client.is_user_authorized():
+            return await _finish_login(a)
         if a.pending_password:
             if not password:
                 return {"ok": False, "status": "need_password", "message": "需要输入两步验证密码"}
             await a.client.sign_in(password=password)
         else:
-            await a.qr_login.wait(timeout=25)
+            await a.qr_login.wait(timeout=10)
     except SessionPasswordNeededError:
         a.pending_password = True
         return {"ok": False, "status": "need_password", "message": "需要输入两步验证密码"}
     except PasswordHashInvalidError as exc:
         raise HTTPException(400, "两步验证密码错误") from exc
-    except asyncio.TimeoutError:
+    except (asyncio.TimeoutError, TimeoutError):
         if time.time() >= a.qr_expires:
             try:
                 await a.qr_login.recreate()
@@ -699,7 +710,7 @@ async function qrPoll(){if(qrPolling)return;qrPolling=true;
  if(d.status==='online'){$('msg').textContent='扫码登录成功';$('qrBox').style.display='none';qrPolling=false;loadAccounts();break}
  if(d.status==='need_password'){$('msg').textContent='扫码成功，请输入两步验证密码，填好后会自动继续';await new Promise(r=>setTimeout(r,2000));continue}
  if(d.status==='expired'){$('msg').textContent='二维码已过期，请重新点扫码添加';qrPolling=false;break}
- }catch(e){$('msg').textContent=e.message;qrPolling=false;break}}}
+ }catch(e){$('msg').textContent='等待扫码确认…';await new Promise(r=>setTimeout(r,2000));continue}}}
 async function delAccount(n){if(confirm('退出并删除 '+n+'？')){await api(`/api/accounts/${n}`,{method:'DELETE'});loadAccounts()}}
 
 let selectedAccount='';function manageAccount(){return selectedAccount}function clearManageInputs(){['newUsername','cur2fa','new2fa','hint2fa','email2fa','emailCode'].forEach(id=>$(id).value='');$('curUsername').textContent='';$('emailCodeBox').style.display='none';$('manageMsg').textContent=''}function openManage(n){selectedAccount=n;clearManageInputs();$('devices').textContent='正在读取登录设备…';$('manageTitle').textContent='账号管理 · '+n;const av=$('manageAvatar');av.style.display='block';av.src='/api/accounts/'+encodeURIComponent(n)+'/avatar';$('manageModal').style.display='flex';loadDevices();loadUsername()}function closeManage(){$('manageModal').style.display='none';clearManageInputs()}
