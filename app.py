@@ -700,7 +700,7 @@ button.light{background:#fff8e1;color:#0f172a;border:1px solid rgba(251,191,36,.
 .modal-head{display:flex;justify-content:space-between;align-items:center;gap:16px}
 .card-hint{position:absolute;top:14px;right:16px;color:#000;font-weight:900;font-size:16px}.avatar{width:64px;height:64px;border-radius:50%;object-fit:cover;background:#e2e8f0;display:block;margin-bottom:8px}.avatar-sm{width:44px;height:44px;border-radius:50%;object-fit:cover;background:#e2e8f0}.account-card{position:relative;cursor:pointer;transition:transform .15s,box-shadow .15s}.account-card:hover{transform:translateY(-2px);box-shadow:0 18px 42px rgba(15,23,42,.12)}
 </style></head><body><div class="wrap">
-<div class="card"><h1>Telegram 挂机版</h1><div class="muted">保持账号在线；收到新设备登录验证码时显示在这里，不会自动请求新验证码。</div></div>
+<div style="padding:6px 6px 14px"><h1>Telegram 挂机版</h1><div class="muted">保持账号在线；收到新设备登录验证码时显示在这里，不会自动请求新验证码。</div></div>
 <div class="card" id="loginCard"><h2>管理员登录</h2><input id="adminPassword" type="password" placeholder="管理员密码"><button onclick="adminLogin()">登录</button></div>
 <div id="app" style="display:none">
 <div class="card"><h2>添加 / 登录账号</h2>
