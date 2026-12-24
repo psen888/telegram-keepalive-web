@@ -85,6 +85,7 @@ class Account:
     own_login_until: float = 0
     qr_login: object = None
     qr_expires: float = 0
+    qr_task: object = None
 
 
 accounts: dict[str, Account] = {}
@@ -374,6 +375,40 @@ async def _finish_login(a: Account) -> dict:
     return {"ok": True, "status": "online", "account": public(a)}
 
 
+
+async def _qr_background_wait(a: Account) -> None:
+    # Wait server-side, independent of browser polling, so a scanned login
+    # completes even if the page stops polling or is refreshed.
+    for _ in range(20):
+        if a.qr_login is None or a.online:
+            return
+        try:
+            await a.qr_login.wait(timeout=30)
+            await _finish_login(a)
+            return
+        except SessionPasswordNeededError:
+            a.pending_password = True
+            a.last_event = "扫码成功，等待两步验证密码"
+            return
+        except (asyncio.TimeoutError, TimeoutError):
+            try:
+                if await a.client.is_user_authorized():
+                    await _finish_login(a)
+                    return
+                await a.qr_login.recreate()
+                a.qr_expires = a.qr_login.expires.timestamp() if getattr(a.qr_login, "expires", None) else time.time() + 30
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("[%s] qr recreate failed", a.name)
+                return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("[%s] qr background wait failed", a.name)
+            return
+
+
 @app.post("/api/accounts/qr/start")
 async def qr_start(request: Request, payload: dict):
     require_auth(request)
@@ -394,6 +429,9 @@ async def qr_start(request: Request, payload: dict):
         raise HTTPException(502, f"生成二维码失败：{type(exc).__name__}") from exc
     a.qr_expires = a.qr_login.expires.timestamp() if getattr(a.qr_login, "expires", None) else time.time() + 30
     a.last_event = "等待扫码登录"
+    if a.qr_task and not a.qr_task.done():
+        a.qr_task.cancel()
+    a.qr_task = asyncio.create_task(_qr_background_wait(a))
     return {"ok": True, "status": "waiting", "qr_image": _qr_image_data_url(a.qr_login.url), "expires_at": a.qr_expires}
 
 
@@ -402,36 +440,25 @@ async def qr_wait(request: Request, payload: dict):
     require_auth(request)
     name = str(payload.get("name", "")).strip()
     a = accounts.get(name)
-    if not a or a.qr_login is None:
-        raise HTTPException(400, "二维码已失效，请重新生成")
+    if not a:
+        raise HTTPException(404, "账号不存在")
     password = str(payload.get("password", ""))
     try:
-        if await a.client.is_user_authorized():
+        if a.online or (a.client and await a.client.is_user_authorized()):
             return await _finish_login(a)
-        if a.pending_password:
-            if not password:
-                return {"ok": False, "status": "need_password", "message": "需要输入两步验证密码"}
+    except Exception:
+        pass
+    if a.pending_password:
+        if not password:
+            return {"ok": False, "status": "need_password", "message": "需要输入两步验证密码"}
+        try:
             await a.client.sign_in(password=password)
-        else:
-            await a.qr_login.wait(timeout=10)
-    except SessionPasswordNeededError:
-        a.pending_password = True
-        return {"ok": False, "status": "need_password", "message": "需要输入两步验证密码"}
-    except PasswordHashInvalidError as exc:
-        raise HTTPException(400, "两步验证密码错误") from exc
-    except (asyncio.TimeoutError, TimeoutError):
-        if time.time() >= a.qr_expires:
-            try:
-                await a.qr_login.recreate()
-            except Exception:
-                a.qr_login = None
-                return {"ok": False, "status": "expired", "message": "二维码已过期，请重新生成"}
-            a.qr_expires = a.qr_login.expires.timestamp() if getattr(a.qr_login, "expires", None) else time.time() + 30
-            return {"ok": True, "status": "waiting", "qr_image": _qr_image_data_url(a.qr_login.url), "expires_at": a.qr_expires}
-        return {"ok": True, "status": "waiting"}
-    except FloodWaitError as exc:
-        raise HTTPException(429, f"Telegram 限流，需等待 {exc.seconds} 秒") from exc
-    return await _finish_login(a)
+        except PasswordHashInvalidError as exc:
+            raise HTTPException(400, "两步验证密码错误") from exc
+        return await _finish_login(a)
+    if a.qr_login is None:
+        return {"ok": False, "status": "expired", "message": "二维码已过期，请重新生成"}
+    return {"ok": True, "status": "waiting", "qr_image": _qr_image_data_url(a.qr_login.url), "expires_at": a.qr_expires}
 
 
 def get_online_account(name: str) -> Account:
