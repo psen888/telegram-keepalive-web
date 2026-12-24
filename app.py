@@ -750,7 +750,7 @@ async function qrPoll(){if(qrPolling)return;qrPolling=true;
  if(d.status==='online'){$('msg').textContent='扫码登录成功';qrPolling=false;location.reload();break}
  if(d.status==='need_password'){$('msg').innerHTML='<b style="color:#dc2626;font-size:18px">扫码成功！请在上方「两步验证密码」框输入密码，然后点「确认登录」</b>';$('acctPassword').focus();$('acctPassword').style.border='2px solid #dc2626';await new Promise(r=>setTimeout(r,2000));continue}
  if(d.status==='expired'){$('msg').textContent='二维码已过期，请重新点扫码添加';qrPolling=false;break}
- }catch(e){$('msg').textContent='等待扫码确认…';await new Promise(r=>setTimeout(r,2000));continue}}}
+ }catch(e){await new Promise(r=>setTimeout(r,2000));continue}}}
 async function delAccount(n){if(confirm('退出并删除 '+n+'？')){await api(`/api/accounts/${n}`,{method:'DELETE'});location.reload()}}
 
 let selectedAccount='';function manageAccount(){return selectedAccount}function clearManageInputs(){['newUsername','cur2fa','new2fa','hint2fa','email2fa','emailCode'].forEach(id=>$(id).value='');$('curUsername').textContent='';$('emailCodeBox').style.display='none';$('manageMsg').textContent=''}function openManage(n){selectedAccount=n;clearManageInputs();$('devices').textContent='正在读取登录设备…';$('manageTitle').textContent='账号管理 · '+n;const av=$('manageAvatar');av.style.display='block';av.src='/api/accounts/'+encodeURIComponent(n)+'/avatar';$('manageModal').style.display='flex';loadDevices();loadUsername()}function closeManage(){$('manageModal').style.display='none';clearManageInputs()}
