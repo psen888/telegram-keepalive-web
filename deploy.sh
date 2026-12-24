@@ -22,7 +22,11 @@ if ! command -v git >/dev/null 2>&1; then
 fi
 if [ -d "$INSTALL_DIR/.git" ]; then
   echo "检测到已有安装，拉取最新代码（.env 和 data 不会被覆盖）..."
-  git -C "$INSTALL_DIR" pull --ff-only </dev/null
+  if ! git -C "$INSTALL_DIR" pull --ff-only </dev/null; then
+    echo "历史已分叉，自动重置到最新 main（.env 和 data 保留）..."
+    git -C "$INSTALL_DIR" fetch origin main </dev/null
+    git -C "$INSTALL_DIR" reset --hard origin/main </dev/null
+  fi
 else
   git clone --depth 1 "$REPO_URL" "$INSTALL_DIR" </dev/null
 fi
