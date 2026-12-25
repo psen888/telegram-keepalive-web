@@ -443,7 +443,7 @@ async def qr_wait(request: Request, payload: dict):
     a = accounts.get(name)
     if not a:
         raise HTTPException(404, "账号不存在")
-    password = str(payload.get("password", ""))
+    password = str(payload.get("password", "")) if payload.get("submit") else ""
     try:
         if a.online or (a.client and await a.client.is_user_authorized()):
             return await _finish_login(a)
@@ -747,11 +747,12 @@ async function qrAdd(){currentName=$('acctName').value.trim();if(!currentName){a
  if(d.status==='online'){$('msg').textContent='账号已在线';loadAccounts();return}
  $('qrImg').src=d.qr_image;$('qrHint').textContent='用手机 Telegram「设置 → 设备 → 扫码登录」扫描';$('msg').textContent='等待扫码…';qrPoll()}catch(e){alert(e.message)}}
 async function qrPoll(){if(qrPolling)return;qrPolling=true;
- while(qrPolling){try{const d=await api('/api/accounts/qr/wait',{method:'POST',body:JSON.stringify({name:currentName,password:$('acctPassword').value})});
+ while(qrPolling){try{const d=await api('/api/accounts/qr/wait',{method:'POST',body:JSON.stringify({name:currentName,password:''})});
  if(d.qr_image)$('qrImg').src=d.qr_image;
  if(d.status==='online'){$('msg').textContent='扫码登录成功';qrPolling=false;location.reload();break}
  if(d.status==='need_password'){$('msg').innerHTML='<b style="color:#dc2626;font-size:18px">扫码成功！请在上方「两步验证密码」框输入密码，然后点「确认登录」</b>';$('acctPassword').focus();$('acctPassword').style.border='2px solid #dc2626';await new Promise(r=>setTimeout(r,2000));continue}
  if(d.status==='expired'){$('msg').textContent='二维码已过期，请重新点扫码添加';qrPolling=false;break}
+ await new Promise(r=>setTimeout(r,2000));
  }catch(e){await new Promise(r=>setTimeout(r,2000));continue}}}
 async function delAccount(n){if(confirm('退出并删除 '+n+'？')){await api(`/api/accounts/${n}`,{method:'DELETE'});location.reload()}}
 
